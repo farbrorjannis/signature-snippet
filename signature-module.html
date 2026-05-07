@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Signature Module</title>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;700&family=Caveat:wght@400;700&family=Sacramento&family=Great+Vibes&family=Satisfy&family=Open+Sans:wght@300;400&display=swap" rel="stylesheet">
+
+<!--
+  ╔══════════════════════════════════════════════════════════════╗
+  ║  SIGNATURE MODULE — isolated from Sign Art Studio           ║
+  ║  Renders a name + optional URL on a canvas (mat or artwork) ║
+  ║  Controls: font, size, letter-spacing, opacity, position,   ║
+  ║  colour, and placement (mat vs. artwork).                   ║
+  ╚══════════════════════════════════════════════════════════════╝
+-->
+
+<style>
+  body { font-family: sans-serif; background: #f5f5f5; padding: 2rem; }
+  canvas { border: 1px solid #ccc; display: block; }
+</style>
+</head>
+<body>
+
+<!-- Your canvas goes here -->
+<canvas id="cv" width="800" height="800"></canvas>
+
+<script>
+'use strict';
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  SIGNATURE CONFIG
+//  Adjust these values (or wire them to your own UI controls).
+// ─────────────────────────────────────────────────────────────────────────────
+const SIG = {
+  name:          'Jane Smith',       // Main signature text
+  showUrl:       true,               // Show a second line with website URL?
+  url:           'janesmith.com',    // Website / URL line
+
+  font:          'Dancing Script',   // Any loaded font key (see FONTS below)
+  color:         '#ffffff',          // Text colour (hex)
+  size:          48,                 // Font size in canvas-native pixels (before sc)
+  letterSpacing: 0,                  // Extra letter spacing in px (before sc)
+  opacity:       100,                // 0–100
+
+  pos:           'br',               // 'tl' | 'tc' | 'tr' | 'bl' | 'bc' | 'br'
+
+  // 'mat'     → position is relative to the full canvas (mat/border area)
+  // 'artwork' → position is relative to the inner artwork rect (pass artworkBounds)
+  placement:     'mat',
+};
+
+// Available font families (map key → group so italic / normal style is applied correctly)
+const FONTS = [
+  { key: 'Dancing Script', group: 'handwriting' },
+  { key: 'Caveat',         group: 'handwriting' },
+  { key: 'Sacramento',     group: 'handwriting' },
+  { key: 'Great Vibes',    group: 'handwriting' },
+  { key: 'Satisfy',        group: 'handwriting' },
+  { key: 'Open Sans',      group: 'clean' },
+  { key: 'Verdana',        group: 'clean' },
+  { key: 'Arial',          group: 'clean' },
+  { key: 'Georgia',        group: 'clean' },
+];
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  drawSignature(ctx, W, H, sc, sig, artworkBounds?)
+//
+//  ctx            — CanvasRenderingContext2D
+//  W, H           — canvas pixel dimensions
+//  sc             — scale factor (canvas px / logical px).
+//                   Use 1 when rendering at full export size.
+//                   Use (previewWidth / exportWidth) for a preview canvas.
+//  sig            — signature config object (see SIG above)
+//  artworkBounds  — optional { ax, ay, aw, ah } in canvas px.
+//                   Required when sig.placement === 'artwork'.
+//                   Describes where the image sits inside the canvas.
+// ─────────────────────────────────────────────────────────────────────────────
+function drawSignature(ctx, W, H, sc, sig, artworkBounds) {
+  const hasAny = sig.name || (sig.showUrl && sig.url);
+  if (!hasAny) return;
+
+  // ── Font family string ────────────────────────────────────────────────────
+  const fontMeta  = FONTS.find(f => f.key === sig.font) || FONTS[0];
+  const isClean   = fontMeta.group === 'clean';
+  const fontStack = isClean
+    ? `'${sig.font}', sans-serif`
+    : `'${sig.font}', cursive`;
+
+  // ── Scale-aware sizes ─────────────────────────────────────────────────────
+  const pad = 22 * sc;           // padding from edge of zone
+  const nSz = sig.size * sc;     // name font size in canvas px
+  const lh  = 1.52;              // line-height multiplier
+
+  // ── Build line list ───────────────────────────────────────────────────────
+  const lines = [];
+
+  if (sig.name) {
+    lines.push({
+      text: sig.name,
+      sz:   nSz,
+      font: `400 ${nSz}px ${fontStack}`,
+    });
+  }
+
+  if (sig.showUrl && sig.url) {
+    lines.push({
+      text: sig.url,
+      sz:   nSz,
+      font: `300 ${nSz}px ${fontStack}`,   // slightly lighter weight for URL
+    });
+  }
+
+  if (!lines.length) return;
+
+  // ── Determine bounding zone ───────────────────────────────────────────────
+  //  'artwork' → use artwork rect; 'mat' (default) → use full canvas
+  let zx, zy, zw, zh;
+
+  if (sig.placement === 'artwork' && artworkBounds) {
+    zx = artworkBounds.ax;
+    zy = artworkBounds.ay;
+    zw = artworkBounds.aw;
+    zh = artworkBounds.ah;
+  } else {
+    // Default: full canvas (mat / border area)
+    zx = 0;
+    zy = 0;
+    zw = W;
+    zh = H;
+  }
+
+  // ── Total text block height ───────────────────────────────────────────────
+  const totalH = lines.reduce((sum, l, i) =>
+    sum + l.sz * (i < lines.length - 1 ? lh : 1), 0);
+
+  // ── Anchor point inside zone ──────────────────────────────────────────────
+  const isLeft   = sig.pos.endsWith('l');
+  const isRight  = sig.pos.endsWith('r');
+  const isTop    = sig.pos.startsWith('t');
+
+  // X anchor (for textAlign)
+  const bx = isLeft  ? zx + pad
+            : isRight ? zx + zw - pad
+            :           zx + zw / 2;
+
+  // Y anchor = top of first baseline
+  const by = isTop
+    ? zy + pad + lines[0].sz
+    : zy + zh - pad - totalH + lines[0].sz;
+
+  const textAlign = isLeft ? 'left' : isRight ? 'right' : 'center';
+
+  // ── Draw ──────────────────────────────────────────────────────────────────
+  ctx.save();
+
+  ctx.globalAlpha    = sig.opacity / 100;
+  ctx.textAlign      = textAlign;
+  ctx.textBaseline   = 'alphabetic';
+
+  // letter-spacing (supported in modern browsers)
+  try { ctx.letterSpacing = (sig.letterSpacing * sc) + 'px'; } catch (e) {}
+
+  let cy = by;
+
+  lines.forEach((line, i) => {
+    ctx.font = line.font;
+
+    // Subtle drop shadow for legibility on any background
+    ctx.shadowColor    = 'rgba(0,0,0,.28)';
+    ctx.shadowBlur     = 4 * sc;
+    ctx.shadowOffsetX  = sc;
+    ctx.shadowOffsetY  = sc;
+
+    ctx.fillStyle = sig.color;
+    ctx.fillText(line.text, bx, cy);
+
+    if (i < lines.length - 1) cy += line.sz * lh;
+  });
+
+  ctx.restore();
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  DEMO — draws a grey mat + centred image placeholder + the signature
+// ─────────────────────────────────────────────────────────────────────────────
+(async function demo() {
+  await document.fonts.ready;
+
+  const canvas = document.getElementById('cv');
+  const ctx    = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const sc = 1; // preview == export size in this demo
+
+  // Background (mat)
+  ctx.fillStyle = '#f9f6f0';
+  ctx.fillRect(0, 0, W, H);
+
+  // Simulated artwork rect (inner image area)
+  const matPx = 60;
+  const artworkBounds = {
+    ax: matPx,
+    ay: matPx,
+    aw: W - matPx * 2,
+    ah: H - matPx * 2,
+  };
+
+  // Draw a placeholder artwork
+  ctx.fillStyle = '#d0c8bc';
+  ctx.fillRect(artworkBounds.ax, artworkBounds.ay, artworkBounds.aw, artworkBounds.ah);
+  ctx.fillStyle = '#b0a898';
+  ctx.font = '28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Your artwork here', W / 2, H / 2);
+
+  // ── Draw the signature ────────────────────────────────────────────────────
+  //
+  //  Change SIG.placement to 'artwork' and pass artworkBounds to position
+  //  the signature relative to the image instead of the full canvas.
+  //
+  drawSignature(ctx, W, H, sc, SIG, artworkBounds);
+})();
+</script>
+</body>
+</html>
